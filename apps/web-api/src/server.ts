@@ -48,8 +48,13 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.get("/word-of-the-day", (_req, res) => {
-  res.json({ word: getWordOfTheDay() });
+app.get("/word-of-the-day", async (_req, res) => {
+  try {
+    res.json({ word: await getWordOfTheDay() });
+  } catch (err) {
+    console.error("[word-of-the-day]", err);
+    res.status(503).json({ error: "Mot du jour indisponible, réessaie plus tard." });
+  }
 });
 
 // --- Logique Socket.IO ---
