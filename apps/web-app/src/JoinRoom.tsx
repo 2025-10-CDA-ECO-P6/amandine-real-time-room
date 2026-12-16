@@ -2,9 +2,10 @@ import { useState } from 'react'
 
 interface Props {
     onJoin: (pseudo: string, room: string) => void
+    error?: string | null
 }
 
-export function JoinRoom({ onJoin }: Props) {
+export function JoinRoom({ onJoin, error }: Props) {
     const [pseudo, setPseudo] = useState('')
     const [room, setRoom] = useState('')
 
@@ -51,6 +52,8 @@ export function JoinRoom({ onJoin }: Props) {
                     maxLength={30}
                     onChange={(e) => setRoom(e.target.value)}
                 />
+
+                {error && <p className="join__error" role="alert">{error}</p>}
 
                 <button className="join__btn" disabled={!pseudo.trim() || !room.trim()}>
                     Rejoindre →

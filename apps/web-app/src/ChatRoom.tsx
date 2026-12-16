@@ -46,8 +46,9 @@ export function ChatRoom({ socket, pseudo, room, onLeave }: Props) {
             add(d.content, false, d.pseudo, d.pseudo === pseudo))
         socket.on('user-joined', (d: { pseudo: string }) => add(`${d.pseudo} est là !`, true))
         socket.on('user-left', (d: { pseudo: string }) => add(`${d.pseudo} est parti.`, true))
+        socket.on('error', (d: { message: string }) => add(`⚠️ ${d.message}`, true))
 
-        return () => { socket.off('new-message').off('user-joined').off('user-left') }
+        return () => { socket.off('new-message').off('user-joined').off('user-left').off('error') }
     }, [socket, pseudo])
 
     function handleSend(e: React.FormEvent) {
