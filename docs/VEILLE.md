@@ -16,7 +16,7 @@ Un monorepo est un dépôt Git unique qui contient plusieurs projets ou packages
 - **Nx** : encore plus complet, orienté entreprise. Sur-dimensionné pour un projet à 2 services.
 
 ### Pourquoi pnpm ?
-pnpm utilise un store global sur la machine : chaque dépendance est installée une seule fois, puis des **liens symboliques** sont créés dans les `node_modules` de chaque package. Résultat : installations jusqu'à 2x plus rapides que npm, et bien moins d'espace disque.
+pnpm utilise un store global sur la machine : chaque dépendance est installée une seule fois, puis des **liens symboliques** sont créés dans les `node_modules` de chaque package. Résultat : installations généralement plus rapides que npm, et nettement moins d'espace disque.
 
 npm et yarn installent une copie complète de chaque dépendance par projet. Avec un monorepo, ça représente rapidement plusieurs Go de `node_modules` dupliqués.
 
@@ -82,16 +82,17 @@ Un reverse proxy est un intermédiaire entre le navigateur et les services backe
 
 Nginx dans ce projet :
 - Sert les fichiers statiques React (HTML, CSS, JS) directement depuis le disque.
-- Redirige `/api/*` vers le service web-api (HTTP classique).
-- Redirige `/socket.io/` vers le service web-api avec upgrade WebSocket.
+- Ne fait **pas** de proxy : le front appelle directement l'API (`VITE_API_URL`). Un proxy vers l'API n'était utile que pour une même origine ; il a été retiré car sa variable `API_URL` n'était jamais définie.
 
 ### Pourquoi pas juste Express pour tout servir ?
 On pourrait servir les fichiers statiques React depuis Express avec `express.static()`. Mais Nginx est bien plus performant pour servir des fichiers statiques (conçu pour ça, gestion du cache HTTP, compression gzip). Express est conçu pour la logique applicative, pas pour servir des assets.
 
 ### Nginx vs Load Balancer
-Un load balancer répartit le trafic entre plusieurs instances d'un même service pour absorber la charge. Nginx peut aussi faire ça, mais ici on l'utilise uniquement comme reverse proxy — une seule instance de chaque service.
+Un load balancer répartit le trafic entre plusieurs instances d'un même service pour absorber la charge. Nginx peut aussi faire ça, mais ici il ne sert que les fichiers statiques : une seule instance de chaque service.
 
-### Pourquoi les WebSockets nécessitent une config spéciale dans Nginx ?
+### Pourquoi les WebSockets nécessitent une config spéciale dans un reverse proxy ?
+
+(Non utilisé actuellement : conservé comme référence si un proxy est ajouté.)
 HTTP est un protocole sans état (chaque requête est indépendante). WebSocket démarre par une requête HTTP spéciale (`Upgrade: websocket`) qui "upgrade" la connexion en connexion persistante bidirectionnelle. Nginx doit explicitement autoriser cet upgrade :
 
 ```nginx
@@ -114,14 +115,14 @@ Helmet est un middleware Express qui injecte automatiquement une dizaine de head
 
 | Header | Rôle |
 |--------|------|
-| `X-Frame-Options: DENY` | Interdit d'intégrer le site dans une iframe → protection contre le clickjacking |
+| `X-Frame-Options: SAMEORIGIN` | N'autorise l'intégration dans une iframe que depuis le même site → protection contre le clickjacking |
 | `X-Content-Type-Options: nosniff` | Interdit au navigateur de "deviner" le type MIME → protection contre le MIME sniffing |
 | `Strict-Transport-Security` | Force HTTPS → protection contre les attaques man-in-the-middle |
 | `Content-Security-Policy` | Définit les sources de contenu autorisées (scripts, styles, images…) |
 
 Une seule ligne de code (`app.use(helmet())`) active tout ça — pas de raison de s'en passer.
 
-**Preuve :** `curl -I https://monapiback/health` affiche ces headers dans la réponse.
+**Preuve :** `curl -I https://web-api-5acp.onrender.com/health` affiche ces headers dans la réponse.
 
 ---
 
@@ -139,9 +140,9 @@ C'est une protection basique mais efficace pour une V1. En production à grande 
 
 ---
 
-## Pourquoi YAML pour render.yaml et docker-compose ?
+## Pourquoi YAML pour render.yaml ?
 
-YAML (Yet Another Markup Language) est un format de sérialisation de données lisible par les humains. Il est utilisé massivement pour la configuration d'infrastructure : Docker Compose, GitHub Actions, Kubernetes, Render Blueprints…
+YAML (Yet Another Markup Language) est un format de sérialisation de données lisible par les humains. Il est utilisé massivement pour la configuration d'infrastructure, dont les Render Blueprints utilisés ici.
 
 `.yaml` et `.yml` sont exactement identiques — c'est juste une convention d'extension. Les deux sont acceptés partout.
 
@@ -154,6 +155,8 @@ YAML a été choisi (plutôt que JSON ou TOML) pour sa lisibilité : pas de guil
 TypeScript ajoute un système de types statiques sur JavaScript. Le compilateur détecte les erreurs de type **avant** l'exécution, pas pendant. Sur un projet avec une communication socket (données qui transitent entre client et serveur sans schéma forcé), typer les payloads des événements (`{ pseudo: string; room: string }`) permet d'attraper les bugs dès le développement.
 
 Coût : un peu plus de configuration (tsconfig.json), une étape de compilation supplémentaire. Bénéfice : beaucoup moins de bugs silencieux en production.
+
+Limite à garder en tête : les types TypeScript disparaissent à l'exécution. Un payload reçu par Socket.IO est donc traité comme `unknown` et validé au runtime côté serveur (`isValidString`, longueurs maximales), car le client ne peut pas être cru sur parole.
 
 ---
 

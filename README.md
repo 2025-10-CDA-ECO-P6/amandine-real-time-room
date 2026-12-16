@@ -40,7 +40,7 @@ Le focus principal est :
 | J1 — Monorepo + Docker + Render + `/health` | ✅ Fait | 2 services déployés sur Render                 |
 | J2 — UI mobile-first SCSS/BEM + asymétrie   | ✅ Fait | Grid desktop asymétrique, BEM strict           |
 | J2-3 — Socket.IO rooms + sécurité + Swagger | 🟡 Partiel | Socket.IO ✅, Swagger ❌ à faire                 |
-| J3 — CI ESLint + docs complètes             | 🟡 Partiel | GitHub Actions, CONTRIBUTING.md ✅, VEILLE.md ✅ |
+| J3 — CI ESLint + docs complètes             | 🟡 Partiel | CONTRIBUTING.md ✅, VEILLE.md ✅, CI ❌ (pas de workflow) |
 | Semaine 12 — Jeu Mot du jour + TDD Vitest   | ✅ Fait | 26 tests ✅, logique back séparée ✅              |
 
 ---
@@ -89,9 +89,7 @@ Navigateur
     ▼
 web-app (Render) — React + Nginx
     │
-    ├── /api/*             → HTTP      → web-api :3000
-    ├── /socket.io/        → WebSocket → web-api :3000
-    └── /word-of-the-day   → HTTP      → web-api :3000
+    └── (VITE_API_URL)     → HTTP / WebSocket → web-api :3000 (appel direct, sans proxy)
 ```
 
 ---
@@ -105,7 +103,7 @@ web-app (Render) — React + Nginx
 | **Socket.IO** | Communication temps réel (rooms, messages) |
 | **SCSS + BEM** | Styles structurés, convention de nommage CSS |
 | **PNPM** | Gestion des dépendances et workspace mono-repo |
-| **Nginx** | Serveur web + reverse proxy (front → back) |
+| **Nginx** | Serveur des fichiers statiques du front (SPA) |
 | **Docker** | Conteneurisation des 2 services (multi-stage) |
 | **Render** | Hébergement cloud (Blueprint via render.yaml) |
 | **Helmet** | Headers de sécurité HTTP automatiques |
@@ -225,11 +223,10 @@ Un monorepo regroupe plusieurs packages dans un seul dépôt Git. Les avantages 
 
 ### 4. Nginx — Pourquoi ?
 
-Nginx est un serveur web et reverse proxy. Il reçoit les requêtes HTTP/WebSocket du navigateur et les redirige vers le bon service :
+Nginx sert les fichiers statiques de la SPA React :
 
-- Requêtes vers `/api/*` → forward vers le service web-api
-- Requêtes vers `/socket.io/` → forward vers web-api avec upgrade WebSocket
-- Tout le reste → sert les fichiers statiques React
+- Sert les fichiers statiques React (SPA, `try_files` vers `index.html`)
+- Ne fait pas de proxy : le front appelle directement l'API via `VITE_API_URL`
 
 ---
 
@@ -253,8 +250,8 @@ Le front tourne sur `http://localhost:5173`, le back sur `http://localhost:3000`
 | Variable | Où | Valeur par défaut | Description |
 |----------|----|-------------------|-------------|
 | `PORT` | web-api | `3000` | Port du serveur Express |
-| `CLIENT_URL` | web-api | `*` | Origine autorisée pour CORS |
-| `VITE_API_URL` | web-app | `http://localhost:3000` | URL du back (vide en prod via Nginx) |
+| `CLIENT_URL` | web-api | `http://localhost:5173` | Origine autorisée pour CORS (Socket.IO et HTTP) |
+| `VITE_API_URL` | web-app | `http://localhost:3000` | URL du back, injectée au build (voir `render.yaml`) |
 
 ---
 
