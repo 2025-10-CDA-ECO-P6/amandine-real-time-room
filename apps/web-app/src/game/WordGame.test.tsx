@@ -5,7 +5,7 @@ import { WordGame } from './WordGame'
 beforeEach(() => {
     global.fetch = vi.fn().mockResolvedValue({
         json: () => Promise.resolve({ word: 'CHAT' }),
-    } as any)
+    } as unknown as Response)
 })
 
 describe('WordGame — affichage initial', () => {
@@ -53,7 +53,7 @@ describe('WordGame — interaction', () => {
     it('affiche le message de victoire', async () => {
         global.fetch = vi.fn().mockResolvedValue({
             json: () => Promise.resolve({ word: 'OK' }),
-        } as any)
+        } as unknown as Response)
         render(<WordGame />)
         await waitFor(() => screen.getByRole('button', { name: 'O' }))
         fireEvent.click(screen.getByRole('button', { name: 'O' }))

@@ -31,8 +31,8 @@ FROM nginx:alpine AS production
 # Supprimer la config par défaut
 RUN rm -rf /etc/nginx/conf.d/default.conf
 
-# Copier config Nginx personnalisée
-COPY apps/web-app/nginx.conf /etc/nginx/templates/default.conf.template
+# Copier la config Nginx personnalisée (SPA)
+COPY apps/web-app/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copier les fichiers build React depuis l'étape de build
 COPY --from=build /app/apps/web-app/dist /usr/share/nginx/html

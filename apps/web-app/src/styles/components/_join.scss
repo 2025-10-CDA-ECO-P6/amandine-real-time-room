@@ -80,6 +80,13 @@
     }
   }
 
+  &__error {
+    margin-top: 1rem;
+    color: #C2185B;
+    font-weight: 700;
+    text-align: center;
+  }
+
   &__btn {
     margin-top: 1rem;
     padding: 1.2rem;

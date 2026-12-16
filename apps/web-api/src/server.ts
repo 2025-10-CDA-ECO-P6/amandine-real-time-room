@@ -6,38 +6,38 @@ import rateLimit from "express-rate-limit";
 import { getWordOfTheDay } from "./wordOfTheDay";
 
 const app = express();
-const httpServer = createServer(app); // Socket.IO a besoin du serveur HTTP natif, pas d'express directement
+const httpServer = createServer(app);
+
+app.set("trust proxy", 1);
+
+const PORT = process.env.PORT || 3000;
+const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 
 const io = new Server(httpServer, {
   cors: {
-    origin: process.env.CLIENT_URL || "back_client_url",
+    origin: CLIENT_URL,
     methods: ["GET", "POST"],
   },
 });
 
-const PORT = process.env.PORT || 3000;
-
 // --- Middlewares de sécurité ---
 
-app.use(helmet()); // Ajoute des headers de sécurité HTTP (X-Frame-Options, CSP, etc.)
+app.use(helmet());
 
 app.use(
     rateLimit({
-      windowMs: 60 * 1000, // fenêtre de 1 minute
-      max: 100,            // max 100 requêtes HTTP par IP par fenêtre
+      windowMs: 60 * 1000,
+      max: 100,
       standardHeaders: true,
       legacyHeaders: false,
       message: { error: "Trop de requêtes, réessaie dans une minute." },
-      // Note : le rate-limit ici couvre les routes HTTP.
-      // Les événements Socket.IO sont gérés séparément côté sockets.
     })
 );
 
 app.use(express.json());
 
-// CORS manuel pour les routes HTTP (nécessaire si front et back sur des origines différentes)
 app.use((_req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", process.env.CLIENT_URL || "*");
+  res.setHeader("Access-Control-Allow-Origin", CLIENT_URL);
   res.setHeader("Access-Control-Allow-Methods", "GET, POST");
   next();
 });
@@ -54,11 +54,29 @@ app.get("/word-of-the-day", (_req, res) => {
 
 // --- Logique Socket.IO ---
 
-// Structure en mémoire : roomName -> Set de pseudos connectés
-// Pas de BDD, tout est perdu au redémarrage (assumé et documenté)
-const rooms = new Map<string, Set<string>>();
+const rooms = new Map<string, Map<string, number>>();
 
-// Validation basique des entrées
+function addUser(room: string, pseudo: string): number {
+  if (!rooms.has(room)) rooms.set(room, new Map());
+  const members = rooms.get(room)!;
+  members.set(pseudo, (members.get(pseudo) ?? 0) + 1);
+  return members.size;
+}
+
+function removeUser(room: string, pseudo: string): number {
+  const members = rooms.get(room);
+  if (!members) return 0;
+  const count = (members.get(pseudo) ?? 0) - 1;
+  if (count > 0) members.set(pseudo, count);
+  else members.delete(pseudo);
+  if (members.size === 0) rooms.delete(room);
+  return members.size;
+}
+
+function usersCount(room: string): number {
+  return rooms.get(room)?.size ?? 0;
+}
+
 function isValidString(value: unknown, maxLength: number): value is string {
   return (
       typeof value === "string" &&
@@ -67,17 +85,40 @@ function isValidString(value: unknown, maxLength: number): value is string {
   );
 }
 
+function createSocketLimiter(max: number, windowMs: number) {
+  let timestamps: number[] = [];
+  return (): boolean => {
+    const now = Date.now();
+    timestamps = timestamps.filter((t) => now - t < windowMs);
+    if (timestamps.length >= max) return false;
+    timestamps.push(now);
+    return true;
+  };
+}
+
+function readPayload(payload: unknown): Record<string, unknown> {
+  return typeof payload === "object" && payload !== null
+    ? (payload as Record<string, unknown>)
+    : {};
+}
+
 io.on("connection", (socket) => {
   console.log(`[socket] connecté : ${socket.id}`);
 
-  // Stocke le contexte de ce socket pour le disconnect
   let currentRoom: string | null = null;
   let currentPseudo: string | null = null;
 
-  // --- Événement : rejoindre une room ---
-  // Payload attendu : { pseudo: string, room: string }
-  socket.on("join-room", ({ pseudo, room }: { pseudo: unknown; room: unknown }) => {
-    // Validation
+  const allowJoin = createSocketLimiter(10, 60 * 1000);
+  const allowMessage = createSocketLimiter(20, 10 * 1000);
+
+  socket.on("join-room", (payload: unknown) => {
+    if (!allowJoin()) {
+      socket.emit("error", { message: "Trop de tentatives, réessaie dans une minute." });
+      return;
+    }
+
+    const { pseudo, room } = readPayload(payload);
+
     if (!isValidString(pseudo, 20)) {
       socket.emit("error", { message: "Pseudo invalide (1-20 caractères)." });
       return;
@@ -90,53 +131,39 @@ io.on("connection", (socket) => {
     const cleanPseudo = pseudo.trim();
     const cleanRoom = room.trim();
 
-    // Quitter l'ancienne room si déjà dans une
-    if (currentRoom) {
-      socket.leave(currentRoom);
-      rooms.get(currentRoom)?.delete(currentPseudo!);
-      io.to(currentRoom).emit("user-left", {
-        pseudo: currentPseudo,
-        usersCount: rooms.get(currentRoom)?.size ?? 0,
-      });
+    if (currentRoom && currentPseudo) {
+      const previousRoom = currentRoom;
+      const previousPseudo = currentPseudo;
+      socket.leave(previousRoom);
+      const count = removeUser(previousRoom, previousPseudo);
+      io.to(previousRoom).emit("user-left", { pseudo: previousPseudo, usersCount: count });
     }
 
-    // Rejoindre la nouvelle room
     socket.join(cleanRoom);
     currentRoom = cleanRoom;
     currentPseudo = cleanPseudo;
+    const count = addUser(cleanRoom, cleanPseudo);
 
-    // Ajouter le pseudo à la room en mémoire
-    if (!rooms.has(cleanRoom)) {
-      rooms.set(cleanRoom, new Set());
-    }
-    rooms.get(cleanRoom)!.add(cleanPseudo);
+    socket.emit("joined", { room: cleanRoom, pseudo: cleanPseudo, usersCount: count });
 
-    // Confirmer au client qu'il a rejoint
-    socket.emit("joined", {
-      room: cleanRoom,
-      pseudo: cleanPseudo,
-      usersCount: rooms.get(cleanRoom)!.size,
-    });
-
-    // Notifier les autres dans la room
-    socket.to(cleanRoom).emit("user-joined", {
-      pseudo: cleanPseudo,
-      usersCount: rooms.get(cleanRoom)!.size,
-    });
+    socket.to(cleanRoom).emit("user-joined", { pseudo: cleanPseudo, usersCount: count });
 
     console.log(`[socket] ${cleanPseudo} a rejoint la room "${cleanRoom}"`);
   });
 
-  // --- Événement : envoyer un message ---
-  // Payload attendu : { content: string }
-  socket.on("send-message", ({ content }: { content: unknown }) => {
-    // Doit être dans une room pour envoyer
+  socket.on("send-message", (payload: unknown) => {
     if (!currentRoom || !currentPseudo) {
       socket.emit("error", { message: "Rejoins une room avant d'envoyer un message." });
       return;
     }
 
-    // Validation
+    if (!allowMessage()) {
+      socket.emit("error", { message: "Tu envoies trop de messages, ralentis un peu." });
+      return;
+    }
+
+    const { content } = readPayload(payload);
+
     if (!isValidString(content, 500)) {
       socket.emit("error", { message: "Message invalide (1-500 caractères)." });
       return;
@@ -148,26 +175,14 @@ io.on("connection", (socket) => {
       timestamp: new Date().toISOString(),
     };
 
-    // Broadcast à toute la room (émetteur inclus via io.to, pas socket.to)
     io.to(currentRoom).emit("new-message", message);
   });
 
-  // --- Événement : déconnexion ---
   socket.on("disconnect", () => {
     if (currentRoom && currentPseudo) {
-      rooms.get(currentRoom)?.delete(currentPseudo);
-
-      // Nettoyer la room si elle est vide
-      if (rooms.get(currentRoom)?.size === 0) {
-        rooms.delete(currentRoom);
-      }
-
-      io.to(currentRoom).emit("user-left", {
-        pseudo: currentPseudo,
-        usersCount: rooms.get(currentRoom)?.size ?? 0,
-      });
-
-      console.log(`[socket] ${currentPseudo} a quitté "${currentRoom}"`);
+      const count = removeUser(currentRoom, currentPseudo);
+      io.to(currentRoom).emit("user-left", { pseudo: currentPseudo, usersCount: count });
+      console.log(`[socket] ${currentPseudo} a quitté "${currentRoom}" (${usersCount(currentRoom)} restants)`);
     }
 
     console.log(`[socket] déconnecté : ${socket.id}`);
