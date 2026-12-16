@@ -7,8 +7,8 @@ services:
     dockerContext: .
     healthCheckPath: /health
     envVars:
-      - key: PORT
-        value: "3030"
+      - key: CLIENT_URL
+        value: https://web-app-5smz.onrender.com
 
   - type: web
     name: web-app
@@ -18,5 +18,5 @@ services:
     dockerContext: .
     healthCheckPath: /
     envVars:
-      - key: PORT
-        value: "80"
+      - key: VITE_API_URL
+        value: https://web-api-5acp.onrender.com
