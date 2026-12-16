@@ -6,7 +6,8 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
 function playSound(type: 'correct' | 'wrong' | 'won' | 'lost') {
     try {
-        const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+        const AudioCtx = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        const ctx = new AudioCtx()
         const o = ctx.createOscillator()
         const g = ctx.createGain()
         o.connect(g)
@@ -33,31 +34,38 @@ export function WordGame() {
     const [game, setGame] = useState<GameState | null>(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState(false)
+    // Incrémenté par le bouton « Rejouer » pour relancer le chargement du mot
+    const [attempt, setAttempt] = useState(0)
+
+    useEffect(() => {
+        let active = true
+        fetch(`${API_URL}/word-of-the-day`)
+            .then((r) => r.json())
+            .then(({ word }: { word: string }) => {
+                if (!active) return
+                setGame(createGame(word))
+                setError(false)
+                setLoading(false)
+            })
+            .catch(() => {
+                if (!active) return
+                setError(true)
+                setLoading(false)
+            })
+        return () => { active = false }
+    }, [attempt])
 
     function fetchWord() {
         setLoading(true)
         setError(false)
-        fetch(`${API_URL}/word-of-the-day`)
-            .then((r) => r.json())
-            .then(({ word }: { word: string }) => {
-                setGame(createGame(word))
-                setLoading(false)
-            })
-            .catch(() => {
-                setError(true)
-                setLoading(false)
-            })
+        setAttempt((n) => n + 1)
     }
-
-    useEffect(() => { fetchWord() }, [])
 
     function handleLetter(letter: string) {
         if (!game || game.status !== 'playing') return
 
         const next = guessLetter(game, letter)
         if (next === game) return
-
-        console.log('letter:', letter, 'wrongLetters after:', next.wrongLetters, 'status:', next.status)
 
         const wasCorrect = game.word.includes(letter)
         if (next.status === 'won') playSound('won')
