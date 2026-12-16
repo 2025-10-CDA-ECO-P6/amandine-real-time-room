@@ -3,7 +3,9 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import swaggerUi from "swagger-ui-express";
 import { getWordOfTheDay } from "./wordOfTheDay";
+import { openApiSpec } from "./openapi";
 
 const app = express();
 const httpServer = createServer(app);
@@ -22,7 +24,24 @@ const io = new Server(httpServer, {
 
 // --- Middlewares de sécurité ---
 
-app.use(helmet());
+const securityHeaders = helmet();
+// Swagger UI charge un script et un style inline : on assouplit la CSP uniquement sur /docs.
+const docsSecurityHeaders = helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https:"],
+    },
+  },
+});
+
+app.use((req, res, next) =>
+  req.path.startsWith("/docs")
+    ? docsSecurityHeaders(req, res, next)
+    : securityHeaders(req, res, next)
+);
 
 app.use(
     rateLimit({
@@ -57,7 +76,15 @@ app.get("/word-of-the-day", async (_req, res) => {
   }
 });
 
-// --- Logique Socket.IO ---
+// --- Documentation OpenAPI / Swagger UI ---
+
+app.get("/openapi.json", (_req, res) => {
+  res.json(openApiSpec);
+});
+
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
+
+// --- Logique Socket.IO (documentée dans openapi.ts, extension x-socket-io) ---
 
 const rooms = new Map<string, Map<string, number>>();
 

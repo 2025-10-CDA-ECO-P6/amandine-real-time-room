@@ -39,7 +39,7 @@ Le focus principal est :
 |---------------------------------------------|--------|------------------------------------------------|
 | J1 — Monorepo + Docker + Render + `/health` | ✅ Fait | 2 services déployés sur Render                 |
 | J2 — UI mobile-first SCSS/BEM + asymétrie   | ✅ Fait | Grid desktop asymétrique, BEM strict           |
-| J2-3 — Socket.IO rooms + sécurité + Swagger | 🟡 Partiel | Socket.IO ✅, Swagger ❌ à faire                 |
+| J2-3 — Socket.IO rooms + sécurité + Swagger | ✅ Fait | Socket.IO ✅, Swagger/OpenAPI ✅ (`/docs`)      |
 | J3 — CI ESLint + docs complètes             | 🟡 Partiel | CONTRIBUTING.md ✅, VEILLE.md ✅, CI ❌ (pas de workflow) |
 | Semaine 12 — Jeu Mot du jour + TDD Vitest   | ✅ Fait | 26 tests ✅, logique back séparée ✅              |
 
@@ -218,7 +218,7 @@ Un monorepo regroupe plusieurs packages dans un seul dépôt Git. Les avantages 
 - **Express + Socket.IO + TypeScript**
 - Sécurité : Helmet (headers HTTP) + rate-limit (429 au-delà de 100 req/min)
 - Stockage en mémoire (`Map`) — pas de base de données
-- Routes : `/health`, `/word-of-the-day`
+- Routes : `/health`, `/word-of-the-day`, `/docs` (Swagger UI), `/openapi.json` (spec OpenAPI)
 - Logique du mot du jour isolée dans `wordOfTheDay.ts` (testable indépendamment)
 
 ### 4. Nginx — Pourquoi ?
@@ -278,11 +278,23 @@ Le fichier `render.yaml` (Blueprint) décrit les 2 services Render en code et pe
 
 | Événement | Direction | Payload | Description |
 |-----------|-----------|---------|-------------|
-| `join-room` | Client → Serveur | `{ pseudo, room }` | Rejoindre une room |
-| `send-message` | Client → Serveur | `{ content }` | Envoyer un message |
+| `join-room` | Client → Serveur | `{ pseudo, room }` | Rejoindre une room (10 appels/min) |
+| `joined` | Serveur → Client | `{ room, pseudo, usersCount }` | Confirmation d'entrée dans la room |
+| `send-message` | Client → Serveur | `{ content }` | Envoyer un message (20 messages/10 s) |
 | `new-message` | Serveur → Room | `{ pseudo, content, timestamp }` | Broadcast d'un message |
-| `user-joined` | Serveur → Room | `{ pseudo }` | Notification d'arrivée |
-| `user-left` | Serveur → Room | `{ pseudo }` | Notification de départ |
+| `user-joined` | Serveur → Room (sauf émetteur) | `{ pseudo, usersCount }` | Notification d'arrivée |
+| `user-left` | Serveur → Room | `{ pseudo, usersCount }` | Notification de départ |
+| `error` | Serveur → Client | `{ message }` | Erreur de validation ou rate limit |
+
+Le détail complet (schémas, limites, cas d'erreur) est dans la spécification OpenAPI, extension `x-socket-io`.
+
+---
+
+## 📚 Documentation API (Swagger / OpenAPI)
+
+- **Swagger UI** : `http://localhost:3000/docs` (avec `pnpm dev`, port 3030 avec Docker)
+- **Spécification brute** : `GET /openapi.json`
+- Source : `apps/web-api/src/openapi.ts`. Les événements Socket.IO n'existent pas dans OpenAPI : ils sont décrits dans l'extension `x-socket-io`.
 
 ---
 
@@ -297,7 +309,6 @@ Le fichier `render.yaml` (Blueprint) décrit les 2 services Render en code et pe
 
 ## ✅ Ce qui reste à faire
 
-- [ ] **Swagger / OpenAPI** : documenter `/word-of-the-day` et les événements Socket.IO
 - [ ] **GitHub Actions CI** : workflow ESLint + Vitest sur chaque push/PR
 
 ---
