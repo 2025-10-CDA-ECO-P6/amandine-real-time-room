@@ -40,7 +40,7 @@ Le focus principal est :
 | J1 — Monorepo + Docker + Render + `/health` | ✅ Fait | 2 services déployés sur Render                 |
 | J2 — UI mobile-first SCSS/BEM + asymétrie   | ✅ Fait | Grid desktop asymétrique, BEM strict           |
 | J2-3 — Socket.IO rooms + sécurité + Swagger | ✅ Fait | Socket.IO ✅, Swagger/OpenAPI ✅ (`/docs`)      |
-| J3 — CI ESLint + docs complètes             | 🟡 Partiel | CONTRIBUTING.md ✅, VEILLE.md ✅, CI ❌ (pas de workflow) |
+| J3 — CI ESLint + docs complètes             | ✅ Fait | CONTRIBUTING.md ✅, VEILLE.md ✅, CI ✅ (GitHub Actions : ESLint + Vitest) |
 | Semaine 12 — Jeu Mot du jour + TDD Vitest   | ✅ Fait | 26 tests ✅, logique back séparée ✅              |
 
 ---
@@ -187,6 +187,16 @@ pnpm vitest run --coverage
 | `WordGame.test.tsx` | 8 | ✅ |
 | **Total** | **26** | ✅ |
 
+### Intégration continue (GitHub Actions)
+
+Le workflow `.github/workflows/ci.yml` se déclenche sur chaque `push` et chaque `pull_request`. Il exécute :
+
+1. `pnpm install --frozen-lockfile` (Node 24, comme les Dockerfiles ; pnpm lu depuis `packageManager`)
+2. `pnpm --filter web-app lint` : ESLint sur le front
+3. `pnpm test` : Vitest sur tous les packages
+
+Un run en échec bloque la PR tant que le lint ou les tests ne passent pas. Les runs en cours sur une même branche sont annulés au push suivant.
+
 ### Configuration
 
 - **Racine** : `vitest.config.ts` avec `projects` pointant vers chaque workspace
@@ -304,12 +314,6 @@ Le détail complet (schémas, limites, cas d'erreur) est dans la spécification 
 - **Rate Limiting** : 100 req/min par IP, retourne `429` au-delà
 - **Validation des entrées** : pseudo (max 20 chars), room (max 30 chars), message (max 500 chars)
 - **Mot du jour côté serveur** : la liste complète des mots n'est jamais exposée au client
-
----
-
-## ✅ Ce qui reste à faire
-
-- [ ] **GitHub Actions CI** : workflow ESLint + Vitest sur chaque push/PR
 
 ---
 
