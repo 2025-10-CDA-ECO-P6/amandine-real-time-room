@@ -1,7 +1,7 @@
 # -------------------------------
 # Build stage
 # -------------------------------
-FROM node:lts-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 # Copier uniquement les fichiers nécessaires pour PNPM
